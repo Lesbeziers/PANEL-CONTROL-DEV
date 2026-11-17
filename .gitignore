@@ -17,3 +17,8 @@ backups-out/
 # Service account keys — NUNCA subir al repo
 *firebase-adminsdk*.json
 *service-account*.json
+
+# Contexto interno de Claude / traspaso — LOCAL, nunca al repo (lleva cuentas/claves/facturación)
+CLAUDE.md
+HANDOFF*.md
+RECAP.md
