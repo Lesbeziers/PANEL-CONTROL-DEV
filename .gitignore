@@ -22,3 +22,6 @@ backups-out/
 CLAUDE.md
 HANDOFF*.md
 RECAP.md
+
+# Claves de servicio en local (carpeta entera) — NUNCA al repo
+claves/

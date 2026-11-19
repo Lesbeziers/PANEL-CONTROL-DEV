@@ -36,7 +36,19 @@ from firebase_admin import credentials, firestore
 # ---------------------------------------------------------------------------
 
 XLSX_PATH = Path("/Volumes/MOVISTAR+/00 APPS/PANEL DE CONTROL/MATERIALES/PANEL DE CONTROL A REPLICAR EN JULIO.xlsx")
-SERVICE_ACCOUNT_PATH = Path.home() / "Desktop" / "panel-control-movistar-dev-firebase-adminsdk-fbsvc-424a175db4.json"
+# --- Localiza la clave de servicio en <proyecto>/claves/ (o, si no, en el Escritorio) ---
+def _clave(entorno):
+    import glob
+    proyecto = Path(__file__).resolve().parent.parent
+    patron = f"panel-control-movistar-{entorno}-firebase-adminsdk-*.json"
+    for carpeta in (proyecto / "claves", Path.home() / "Desktop"):
+        encontradas = sorted(glob.glob(str(carpeta / patron)), key=lambda p: Path(p).stat().st_mtime)
+        if encontradas:
+            return Path(encontradas[-1])
+    raise SystemExit(f"No encuentro la clave de {entorno.upper()} en {proyecto / 'claves'} ({patron})")
+# --- fin ---
+
+SERVICE_ACCOUNT_PATH = _clave("dev")
 PANEL_ID = "main"
 DEFAULT_YEAR = 2026  # Ajustable si el xlsx representa otro año
 

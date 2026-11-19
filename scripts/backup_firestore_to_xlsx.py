@@ -426,12 +426,24 @@ def _build_month_sheet(wb, year, month, month_rows):
 # MAIN
 # ---------------------------------------------------------------------------
 
+# --- Localiza la clave de servicio en <proyecto>/claves/ (o, si no, en el Escritorio) ---
+def _clave(entorno):
+    import glob
+    proyecto = Path(__file__).resolve().parent.parent
+    patron = f"panel-control-movistar-{entorno}-firebase-adminsdk-*.json"
+    for carpeta in (proyecto / "claves", Path.home() / "Desktop"):
+        encontradas = sorted(glob.glob(str(carpeta / patron)), key=lambda p: Path(p).stat().st_mtime)
+        if encontradas:
+            return Path(encontradas[-1])
+    raise SystemExit(f"No encuentro la clave de {entorno.upper()} en {proyecto / 'claves'} ({patron})")
+# --- fin ---
+
 def load_service_account():
     """De variable de entorno o de fichero local para desarrollo."""
     raw = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON")
     if raw:
         return json.loads(raw)
-    fallback = Path.home() / "Desktop" / "panel-control-movistar-dev-firebase-adminsdk-fbsvc-424a175db4.json"
+    fallback = _clave("dev")
     if fallback.exists():
         return json.loads(fallback.read_text())
     raise SystemExit("❌ Falta service account (FIREBASE_SERVICE_ACCOUNT_JSON o fichero local)")
