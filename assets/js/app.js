@@ -7370,8 +7370,19 @@ function handleFirestoreListenerError(source, err) {
 
 function scheduleFirestoreRowSync(row, blockId) {
   if (!isFirestoreSourceActive()) return;
-  if (!row?.rowKey || row._autoPlaceholder) return;
-  if (!blockId) return;
+  if (!row?.rowKey || !blockId) return;
+  if (row._autoPlaceholder) {
+    // La fila vacía "de relleno" de un bloque sin filas no existe en Firestore.
+    // Si sigue vacía, no se persiste. Si el usuario ha escrito algo en ella, se
+    // PROMOCIONA a fila real y se crea su documento (antes se descartaba en
+    // silencio y el dato se perdía al recargar).
+    if (isPlaceholderRow(row)) return;
+    row._autoPlaceholder = false;
+    const block = blocks.find((b) => b && b.id === blockId);
+    const orderIndex = block?.rows ? block.rows.indexOf(row) : -1;
+    flushFirestoreRowImmediate(row, blockId, orderIndex >= 0 ? { orderIndex } : {});
+    return;
+  }
 
   const key = row.rowKey;
   const existing = firestoreSyncTimers.get(key);
