@@ -8155,7 +8155,7 @@ function showPanelLoginOverlay(onSignIn, options = {}) {
       <div class="panel-login-title">Cuenta no autorizada</div>
       <div class="panel-login-sub">
         La cuenta <strong>${escapeLoginHtml(wrongEmail)}</strong> no tiene acceso a este panel.<br>
-        Entra con <strong>${escapeLoginHtml(expectedEmail)}</strong>.
+        Entra con una cuenta autorizada.
       </div>
       <button id="panel-login-btn" type="button" class="panel-login-btn">Entrar con otra cuenta</button>
       <div id="panel-login-msg" class="panel-login-msg"></div>
@@ -8252,7 +8252,7 @@ function bootInitialLoad() {
         // NO arrancamos el editor (antes arrancaba con un toast efímero y el
         // usuario trabajaba sin que se guardase nada). Pantalla fija con
         // "Cambiar de cuenta" hasta que firme con la cuenta buena.
-        console.warn(`[auth] cuenta ${user.email} no autorizada (se esperaba ${expectedEmail})`);
+        console.warn(`[auth] cuenta ${user.email} no autorizada`);
         // Se rechaza en el acto: pantalla de error y se cierra esa sesión para
         // que no quede guardada en el navegador. El onAuthChanged(null) que
         // provoca el signOut mantiene esta misma pantalla (rejectedEmail).
