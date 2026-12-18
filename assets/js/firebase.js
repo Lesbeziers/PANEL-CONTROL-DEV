@@ -572,6 +572,12 @@ async function signInPanelUser() {
   // Ya hay sesión previa cacheada — no molestar al usuario.
   if (auth.currentUser) return auth.currentUser;
   try {
+    // Sugerir la cuenta autorizada en el selector de Google (login_hint): la
+    // preselecciona si está en el navegador, para no coger la personal.
+    const hint = window.PANEL_CONFIG?.AUTHORIZED_EDITOR_EMAIL;
+    googleAuthProvider.setCustomParameters(
+      hint ? { prompt: "select_account", login_hint: hint } : { prompt: "select_account" }
+    );
     const result = await signInWithPopup(auth, googleAuthProvider);
     return result.user;
   } catch (err) {

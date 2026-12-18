@@ -8152,13 +8152,12 @@ function showPanelLoginOverlay(onSignIn, options = {}) {
   overlay.dataset.variant = variant;
   overlay.innerHTML = wrongEmail ? `
     <div class="panel-login-card">
-      <div class="panel-login-title">Cuenta incorrecta</div>
+      <div class="panel-login-title">Cuenta no autorizada</div>
       <div class="panel-login-sub">
-        Has entrado con <strong>${escapeLoginHtml(wrongEmail)}</strong>.<br>
-        Con esa cuenta el panel <strong>no guarda</strong> los cambios.<br>
+        La cuenta <strong>${escapeLoginHtml(wrongEmail)}</strong> no tiene acceso a este panel.<br>
         Entra con <strong>${escapeLoginHtml(expectedEmail)}</strong>.
       </div>
-      <button id="panel-login-btn" type="button" class="panel-login-btn">Cambiar de cuenta</button>
+      <button id="panel-login-btn" type="button" class="panel-login-btn">Entrar con otra cuenta</button>
       <div id="panel-login-msg" class="panel-login-msg"></div>
     </div>` : `
     <div class="panel-login-card">
@@ -8237,6 +8236,7 @@ function bootInitialLoad() {
 
     // Editor: arranque de todo lo post-auth (datos + alias + presencia).
     let editorBooted = false;
+    let rejectedEmail = null; // última cuenta no autorizada rechazada en esta carga
     const startEditorSideEffects = async () => {
       startFirestoreData();
       try { await ensureEditorName(); } catch (_) { /* opcional */ }
@@ -8253,10 +8253,15 @@ function bootInitialLoad() {
         // usuario trabajaba sin que se guardase nada). Pantalla fija con
         // "Cambiar de cuenta" hasta que firme con la cuenta buena.
         console.warn(`[auth] cuenta ${user.email} no autorizada (se esperaba ${expectedEmail})`);
+        // Se rechaza en el acto: pantalla de error y se cierra esa sesión para
+        // que no quede guardada en el navegador. El onAuthChanged(null) que
+        // provoca el signOut mantiene esta misma pantalla (rejectedEmail).
+        rejectedEmail = user.email || "(sin email)";
         showPanelLoginOverlay(() => window.PanelFirebase.signInPanelUser(), {
-          wrongEmail: user.email || "(sin email)",
+          wrongEmail: rejectedEmail,
           expectedEmail,
         });
+        window.PanelFirebase.signOutPanelUser?.();
         return;
       }
       editorBooted = true;
@@ -8283,7 +8288,12 @@ function bootInitialLoad() {
         if (user) {
           bootEditorOnce(user);
         } else if (!editorBooted) {
-          showPanelLoginOverlay(() => window.PanelFirebase.signInPanelUser());
+          showPanelLoginOverlay(
+            () => window.PanelFirebase.signInPanelUser(),
+            rejectedEmail
+              ? { wrongEmail: rejectedEmail, expectedEmail: window.PANEL_CONFIG?.AUTHORIZED_EDITOR_EMAIL }
+              : {}
+          );
         }
       });
 
