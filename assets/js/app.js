@@ -3807,6 +3807,7 @@ function attachExcelExportControls(root) {
       closeMenu();
       if (kind === "snapshot") exportPanelSnapshotXlsx();
       else if (kind === "aplicativo") exportExcelAplicativo();
+      else if (kind === "signout") signOutAndReload();
     });
   });
 
@@ -6760,6 +6761,7 @@ function renderMonthBlockGrid(root) {
             <div class="export-excel-menu" id="actions-menu" role="menu" aria-labelledby="actions-menu-btn">
               <button type="button" class="export-excel-menu__item" role="menuitem" data-export="aplicativo">Exportar a Aplicativo</button>
               <button type="button" class="export-excel-menu__item" role="menuitem" data-export="snapshot">Generar BackUp en Excel</button>
+              <button type="button" class="export-excel-menu__item" role="menuitem" data-export="signout">Cerrar sesión</button>
             </div>
           </div>
           `}
@@ -7279,7 +7281,8 @@ function ensureFirestoreErrorBanner() {
   el.innerHTML = `
     <span class="firestore-error-banner__text">
       ⚠ No se está guardando en la nube — tus cambios podrían perderse.
-      Cierra sesión y vuelve a firmar, o recarga la página.
+      Apunta lo último que has cambiado y recarga la página. Si vuelve a salir,
+      usa ACCIONES → Cerrar sesión y entra con la cuenta del panel.
     </span>
     <button type="button" class="firestore-error-banner__reload">Recargar página</button>
   `;
@@ -8127,11 +8130,37 @@ function startCellLocksListener() {
 // automáticamente al cargar (lo que los navegadores bloquean por no venir de un
 // gesto del usuario), mostramos un botón. El pop-up solo se abre al pulsarlo,
 // que SÍ cuenta como gesto y el navegador lo permite.
-function showPanelLoginOverlay(onSignIn) {
-  if (document.getElementById("panel-login-overlay")) { return; }
+function escapeLoginHtml(value) {
+  return `${value ?? ""}`.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+// options.wrongEmail / options.expectedEmail → variante "cuenta incorrecta":
+// se ha firmado con una cuenta que las Rules no dejan escribir. El editor NO
+// arranca (antes arrancaba con un toast efímero y todo lo editado se perdía).
+// El botón abre el selector de cuentas de Google (prompt: select_account) y la
+// nueva cuenta sustituye a la anterior; onAuthChanged vuelve a evaluar.
+function showPanelLoginOverlay(onSignIn, options = {}) {
+  const { wrongEmail = null, expectedEmail = null } = options;
+  const variant = wrongEmail ? `wrong:${wrongEmail}` : "login";
+  const existing = document.getElementById("panel-login-overlay");
+  if (existing) {
+    if (existing.dataset.variant === variant) { return; }
+    existing.remove();
+  }
   const overlay = document.createElement("div");
   overlay.id = "panel-login-overlay";
-  overlay.innerHTML = `
+  overlay.dataset.variant = variant;
+  overlay.innerHTML = wrongEmail ? `
+    <div class="panel-login-card">
+      <div class="panel-login-title">Cuenta incorrecta</div>
+      <div class="panel-login-sub">
+        Has entrado con <strong>${escapeLoginHtml(wrongEmail)}</strong>.<br>
+        Con esa cuenta el panel <strong>no guarda</strong> los cambios.<br>
+        Entra con <strong>${escapeLoginHtml(expectedEmail)}</strong>.
+      </div>
+      <button id="panel-login-btn" type="button" class="panel-login-btn">Cambiar de cuenta</button>
+      <div id="panel-login-msg" class="panel-login-msg"></div>
+    </div>` : `
     <div class="panel-login-card">
       <div class="panel-login-title">Panel de Control M+</div>
       <div class="panel-login-sub">Inicia sesión con tu cuenta para editar el panel.</div>
@@ -8150,9 +8179,11 @@ function showPanelLoginOverlay(onSignIn) {
     // navegador NO lo bloquea. No meter awaits antes de esta llamada.
     let user = null;
     try { user = await onSignIn(); } catch (_) { user = null; }
-    if (!user) {
+    // Si el overlay sigue en pantalla (login fallido, o se volvió a elegir la
+    // misma cuenta incorrecta), reactivamos el botón para poder reintentar.
+    if (document.body.contains(overlay)) {
       btn.disabled = false;
-      msg.textContent = "No se pudo iniciar sesión. Inténtalo de nuevo.";
+      msg.textContent = user ? "" : "No se pudo iniciar sesión. Inténtalo de nuevo.";
     }
     // Si el login va bien, onAuthChanged → bootEditorOnce oculta este overlay.
   });
@@ -8160,6 +8191,23 @@ function showPanelLoginOverlay(onSignIn) {
 
 function hidePanelLoginOverlay() {
   document.getElementById("panel-login-overlay")?.remove();
+}
+
+// "Cerrar sesión" (menú ACCIONES). Antes de cerrar, deja terminar las
+// escrituras pendientes (debounce de filas) para no perder la última edición:
+// cierra la celda en edición (blur → commit) y espera a que se vacíe la cola.
+async function signOutAndReload() {
+  if (!window.confirm("¿Cerrar sesión en el panel?")) return;
+  try { document.activeElement?.blur?.(); } catch (_) { /* ignore */ }
+  const deadline = Date.now() + 5000;
+  while (firestoreSyncTimers.size > 0 && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  // Margen para que el último setDoc lanzado llegue al servidor.
+  await new Promise((r) => setTimeout(r, FIRESTORE_SYNC_DEBOUNCE_MS + 600));
+  try { window.PanelFirebase?.deletePresence?.(PRESENCE_SESSION_ID); } catch (_) { /* ignore */ }
+  await window.PanelFirebase?.signOutPanelUser?.();
+  window.location.reload();
 }
 
 // Selector de fuente de datos. La rama dev tiene el flag activado; la rama
@@ -8196,15 +8244,20 @@ function bootInitialLoad() {
     // Arranca el editor una sola vez, en cuanto hay un usuario firmado.
     const bootEditorOnce = (user) => {
       if (editorBooted || !user) { return; }
-      editorBooted = true;
       const expectedEmail = window.PANEL_CONFIG?.AUTHORIZED_EDITOR_EMAIL;
-      if (expectedEmail && user.email !== expectedEmail) {
-        // El usuario firmó con otra cuenta. Firestore rechazará sus escrituras
-        // por las Rules. Avisamos claramente y arrancamos igualmente en modo
-        // "lectura de facto" (los writes fallarán pero la UI carga).
+      if (expectedEmail && `${user.email || ""}`.toLowerCase() !== expectedEmail.toLowerCase()) {
+        // Cuenta no autorizada: las Rules rechazarían TODAS sus escrituras.
+        // NO arrancamos el editor (antes arrancaba con un toast efímero y el
+        // usuario trabajaba sin que se guardase nada). Pantalla fija con
+        // "Cambiar de cuenta" hasta que firme con la cuenta buena.
         console.warn(`[auth] cuenta ${user.email} no autorizada (se esperaba ${expectedEmail})`);
-        showGridToast(`⚠️ Cuenta incorrecta (${user.email}). Firma con ${expectedEmail}`);
+        showPanelLoginOverlay(() => window.PanelFirebase.signInPanelUser(), {
+          wrongEmail: user.email || "(sin email)",
+          expectedEmail,
+        });
+        return;
       }
+      editorBooted = true;
       hidePanelLoginOverlay();
       startEditorSideEffects();
     };
