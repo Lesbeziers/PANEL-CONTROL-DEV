@@ -8207,6 +8207,8 @@ async function signOutAndReload() {
   await new Promise((r) => setTimeout(r, FIRESTORE_SYNC_DEBOUNCE_MS + 600));
   try { window.PanelFirebase?.deletePresence?.(PRESENCE_SESSION_ID); } catch (_) { /* ignore */ }
   await window.PanelFirebase?.signOutPanelUser?.();
+  // Olvidar el alias: quien entre después en este navegador debe decir quién es.
+  try { window.localStorage.removeItem(EDITOR_NAME_STORAGE_KEY); } catch (_) { /* ignore */ }
   window.location.reload();
 }
 
